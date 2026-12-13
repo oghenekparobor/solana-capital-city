@@ -21,7 +21,8 @@
     "setup": "tsx scripts/setup.ts",
     "relay": "tsx scripts/relay.ts",
     "pools": "tsx scripts/pools.ts",
-    "slum": "tsx scripts/slum.ts"
+    "slum": "tsx scripts/slum.ts",
+    "start:all": "npm run relay & npm run worker & next start"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
