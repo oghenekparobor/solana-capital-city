@@ -6,21 +6,50 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "check": "tsx scripts/check.ts",
+    "seed": "tsx scripts/seed.ts",
+    "backfill": "tsx scripts/backfill.ts",
+    "refresh": "tsx scripts/refresh.ts",
+    "settle": "tsx scripts/settle.ts",
+    "worker": "tsx scripts/worker.ts",
+    "setup": "tsx scripts/setup.ts",
+    "relay": "tsx scripts/relay.ts",
+    "pools": "tsx scripts/pools.ts",
+    "slum": "tsx scripts/slum.ts"
   },
   "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@solana/wallet-adapter-base": "^0.9.28",
+    "@solana/wallet-adapter-react": "^0.15.40",
+    "@solana/wallet-adapter-react-ui": "^0.9.40",
+    "@solana/web3.js": "^1.99.0",
+    "bs58": "^6.0.0",
+    "buffer": "^6.0.3",
     "next": "16.5.0",
+    "pg": "^8.23.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "three": "^0.187.0",
+    "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
+    "dotenv": "^18.0.10",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }

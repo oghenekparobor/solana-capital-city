@@ -1,0 +1,15 @@
+# Optional local Postgres: `docker compose up -d`, then use
+# DATABASE_URL=postgres://capital:capital@localhost:5433/capital_city
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: capital
+      POSTGRES_PASSWORD: capital
+      POSTGRES_DB: capital_city
+    ports:
+      - "5433:5432"
+    volumes:
+      - capital-city-db:/var/lib/postgresql/data
+volumes:
+  capital-city-db:
