@@ -521,8 +521,7 @@ function useScenery() {
           addK(BENCH, { x: POND.x + Math.cos(ang) * (POND.r + 0.8), z: POND.z + Math.sin(ang) * (POND.r + 0.8), foot: 0.9, rot: -ang + Math.PI / 2 });
         }
       } else if (b.kind === "square") {
-        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
-          for (let k = 0; k < 2; k++) tree(cx + sx * (3.9 + R() * 1.0), cz + sz * (3.9 + R() * 1.0), CURB);
+        // Downtown office towers stand on the corners (CityCentre.tsx).
       }
     }
     // The island's green edge beyond the outer roads, and along the river banks.
@@ -578,22 +577,6 @@ function Plane() {
   );
 }
 
-/** Exchange Square: a fountain basin inside the plaza's ring road. */
-function Fountain() {
-  return (
-    <group position={[SQUARE[0], CURB + 0.05, SQUARE[1]]}>
-      <mesh position-y={0.06} receiveShadow castShadow>
-        <cylinderGeometry args={[PLAZA_R - 0.75, PLAZA_R - 0.65, 0.14, 48]} />
-        <meshStandardMaterial color="#d6cfbf" />
-      </mesh>
-      <mesh position-y={0.135}>
-        <cylinderGeometry args={[PLAZA_R - 0.95, PLAZA_R - 0.95, 0.02, 48]} />
-        <meshStandardMaterial color="#5aa9d6" roughness={0.15} />
-      </mesh>
-    </group>
-  );
-}
-
 export function Ground({ onDistrict, districtAt }: { onDistrict: (id: string) => void; districtAt: (x: number, z: number) => string | null }) {
   const geo = useCityGeometry();
   return (
@@ -615,7 +598,6 @@ export function Ground({ onDistrict, districtAt }: { onDistrict: (id: string) =>
         <meshStandardMaterial vertexColors roughness={0.9} />
       </mesh>
       <Markings />
-      <Fountain />
       <Water />
       <Plane />
     </group>

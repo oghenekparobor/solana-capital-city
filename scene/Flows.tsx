@@ -9,7 +9,7 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useLevel } from "./sim";
-import { CURB, deckY, polyline, ribbonPath, route, sample, SLOTS, SQUARE, type Polyline } from "./layout";
+import { CURB, deckY, polyline, ribbonPath, route, sample, SLOTS, type Polyline } from "./layout";
 
 export interface FlowLayer {
   net: Record<string, number>;
@@ -55,7 +55,6 @@ export function Flows({ flow, slotOf, show }: { flow: FlowLayer; slotOf: Record<
           speed={2}
         />
       )}
-      {flow.reservePct != null && <GoldColumn pct={flow.reservePct} />}
     </group>
   );
 }
@@ -140,23 +139,3 @@ function Arc({ a, b, weight, rank }: { a: (typeof SLOTS)[number]; b: (typeof SLO
   );
 }
 
-/** Stablecoins held at Exchange Square, as a share of the city's market cap. */
-function GoldColumn({ pct }: { pct: number }) {
-  const h = 0.6 + Math.min(1, pct / 25) * 5;
-  const ref = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    if (ref.current) (ref.current.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.35 + 0.15 * Math.sin(clock.elapsedTime * 2);
-  });
-  return (
-    <group position={[SQUARE[0], CURB + 0.2, SQUARE[1]]}>
-      <mesh position-y={0.1}>
-        <cylinderGeometry args={[0.75, 0.85, 0.2, 32]} />
-        <meshStandardMaterial color="#e5e7eb" />
-      </mesh>
-      <mesh ref={ref} position-y={0.2 + h / 2} castShadow>
-        <cylinderGeometry args={[0.42, 0.42, h, 32]} />
-        <meshStandardMaterial color="#f5c542" emissive="#f59e0b" emissiveIntensity={0.4} metalness={0.5} roughness={0.35} />
-      </mesh>
-    </group>
-  );
-}

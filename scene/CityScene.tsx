@@ -32,6 +32,7 @@ import { SlumLife } from "./SlumLife";
 import type { SlumPayload } from "@/lib/slum";
 import { hoverStore } from "./hover";
 import { hitLabel, LabelLayer, Projector, type Label } from "./Labels";
+import { CityCentre } from "./CityCentre";
 import { CityGates, type GateReading } from "./CityGates";
 import { CURB, districtCentre, GATE_Z, RIVER, hubRoute, lanePath, placeToken, pois, polyline, sample, SLOTS, SQUARE, type Theme } from "./layout";
 import { Movers } from "./Movers";
@@ -216,6 +217,7 @@ function SceneContents(props: SceneProps & { spots: Spot[]; spotMap: Map<string,
       <Slum slum={props.slum ?? null} onPick={(id) => props.onSlumPick?.(id)} />
       <SlumLife />
       <CityGates reading={props.gates ?? null} onPick={props.onGates} />
+      <CityCentre reservePct={flow?.reservePct ?? null} night={night} />
       <Suspense fallback={null}>
         <Billboards districts={districts} onPick={onDistrict} />
       </Suspense>
