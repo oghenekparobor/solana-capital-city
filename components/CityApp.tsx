@@ -12,7 +12,7 @@ import { frameAt, shareSeries, type ReplayDays } from "@/lib/timelapse";
 import type { FlowsPayload } from "@/lib/live/flows";
 import type { SceneBuilding, SceneDistrict } from "@/scene/CityScene";
 import type { HourlyPayload, ReplayTrades as ReplayTradesPayload } from "@/lib/live/flows";
-import { assignSlots, districtCentre, GATES, placeToken, pois, SLOTS, SLUM, slumLots, SQUARE, themeFor } from "@/scene/layout";
+import { assignSlots, districtCentre, GATE_Z, GATES, RIVER, placeToken, pois, SLOTS, SLUM, slumLots, SQUARE, themeFor } from "@/scene/layout";
 import type { SlumPayload } from "@/lib/slum";
 import { playCrossing } from "@/lib/slumCondition";
 import { SlumCard, SlumList } from "./SlumPanels";
@@ -623,7 +623,7 @@ export default function CityApp() {
     else if (t === "districts") camera.flyTo(SQUARE[0], SQUARE[1], 0);
     else if (t === "projects") camera.flyTo(SQUARE[0], SQUARE[1], 1);
     else if (t === "wallets") camera.flyTo(SQUARE[0], SQUARE[1] - 2, 2);
-    else if (t === "gates") camera.flyTo(GATES[0] - 6, GATES[1], 1);
+    else if (t === "gates") camera.flyTo(RIVER.x1, GATE_Z[0] + 4, 1);
     else if (t === "slum") {
       setSlumPick(null);
       camera.flyTo(SLUM.centre[0] + 2, SLUM.centre[1] + 8, 1);
@@ -917,6 +917,8 @@ export default function CityApp() {
             night={night}
             flow={flows ? { net: flows.net, rotations: flows.rotations, gateNet: flows.gate.net, reservePct: flows.reserve.pctOfCity } : null}
             layers={layers}
+            gates={flows ? { usdc: flows.gate.usdc, usdt: flows.gate.usdt, net: flows.gate.net } : null}
+            onGates={() => goTab("gates")}
             net5m={net5m}
             trending={flows?.extras.trending ?? []}
             graduation={graduation}

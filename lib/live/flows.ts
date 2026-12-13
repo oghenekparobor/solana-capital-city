@@ -36,7 +36,7 @@ export interface FlowsPayload {
   trades: number;
   rotations: { from: string; to: string; usd: number }[];
   rotationCount: number;
-  gate: { net: number | null; supply: number | null };
+  gate: { net: number | null; supply: number | null; usdc: number | null; usdt: number | null };
   reserve: { stables: number | null; pctOfCity: number | null };
   headline: string;
   extras: { trending: string[]; globalChange24h: number | null; launchesPerHour: number | null };
@@ -98,7 +98,12 @@ export async function flows(w: FlowWindow): Promise<FlowsPayload> {
     trades: rows.reduce((s, r) => s + r.n, 0),
     rotations: topRotations(rots.map((r) => ({ fromDistrict: r.from_district, toDistrict: r.to_district, usd: Number(r.usd) })), 3),
     rotationCount: rots.length,
-    gate: { net: supply != null && then != null && gThen[0].ts !== gNow[0].ts ? supply - then : supply != null ? 0 : null, supply },
+    gate: {
+      net: supply != null && then != null && gThen[0].ts !== gNow[0].ts ? supply - then : supply != null ? 0 : null,
+      supply,
+      usdc: gNow[0] ? Number(gNow[0].usdc) : null,
+      usdt: gNow[0] ? Number(gNow[0].usdt) : null,
+    },
     reserve: { stables: supply, pctOfCity: supply && cityCap ? (supply / (supply + cityCap)) * 100 : null },
     headline: flowHeadline(net, districtName, w),
     extras: { trending: trending.ids ?? [], globalChange24h: global.change24h ?? null, launchesPerHour: launches.perHour ?? null },

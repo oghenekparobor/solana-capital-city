@@ -32,7 +32,8 @@ import { SlumLife } from "./SlumLife";
 import type { SlumPayload } from "@/lib/slum";
 import { hoverStore } from "./hover";
 import { hitLabel, LabelLayer, Projector, type Label } from "./Labels";
-import { CURB, districtCentre, GATES, hubRoute, lanePath, placeToken, pois, polyline, sample, SLOTS, SQUARE, type Theme } from "./layout";
+import { CityGates, type GateReading } from "./CityGates";
+import { CURB, districtCentre, GATE_Z, RIVER, hubRoute, lanePath, placeToken, pois, polyline, sample, SLOTS, SQUARE, type Theme } from "./layout";
 import { Movers } from "./Movers";
 import { sim, type Spot } from "./sim";
 
@@ -55,6 +56,9 @@ export interface SceneProps {
   selected: string | null;
   flow: FlowLayer | null;
   layers: { trades: boolean; rotation: boolean; gates: boolean };
+  /** Live USDC/USDT supply for the city gate signs. */
+  gates?: GateReading | null;
+  onGates?: () => void;
   net5m: Record<string, number>;
   trending: string[];
   avatarDistrict: string | null;
@@ -211,6 +215,7 @@ function SceneContents(props: SceneProps & { spots: Spot[]; spotMap: Map<string,
       <Launchpad buildings={buildings} onProject={onProject} graduation={props.graduation} />
       <Slum slum={props.slum ?? null} onPick={(id) => props.onSlumPick?.(id)} />
       <SlumLife />
+      <CityGates reading={props.gates ?? null} onPick={props.onGates} />
       <Suspense fallback={null}>
         <Billboards districts={districts} onPick={onDistrict} />
       </Suspense>
@@ -297,7 +302,7 @@ function CityScene(props: SceneProps) {
     }
     out.push(
       { key: "square", pos: [SQUARE[0], 0.4, SQUARE[1] + 3.2], min: 1, node: <span className="whitespace-nowrap rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-800 shadow-[0_1px_4px_rgba(60,50,30,0.25)] ring-1 ring-[#e6e1d5]"><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-middle" />Exchange Square</span> },
-      { key: "gates", pos: [GATES[0], 1.2, GATES[1]], min: 0, node: <span className="whitespace-nowrap rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-800 shadow-[0_1px_4px_rgba(60,50,30,0.25)] ring-1 ring-[#e6e1d5]"><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-sky-500 align-middle" />City gates · stablecoins</span> },
+      { key: "gates", pos: [RIVER.x1 - 0.55, 6.2, GATE_Z[0]], min: 0, node: <span className="whitespace-nowrap rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-800 shadow-[0_1px_4px_rgba(60,50,30,0.25)] ring-1 ring-[#e6e1d5]"><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-sky-500 align-middle" />City gates · stablecoins</span> },
     );
     // Numbered pins, like a tourist map; the index lists them.
     for (const p of pois(districts)) {
