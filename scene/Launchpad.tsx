@@ -6,7 +6,7 @@
 // whose rocket really launches, a rocket garden (one small rocket per smaller project, hover and
 // click like any building) and a fenced military base with a helicopter, tanks, jets and a radar.
 import { useFrame } from "@react-three/fiber";
-import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { hoverHandlers } from "./AIRow";
 import { CHARS, pick } from "./assets";
@@ -25,12 +25,39 @@ const CAR_BODY = /^body (?!black|white|beige)/;
 
 // ---------- shared pieces ----------
 
-/** One launch cycle of the spaceport's big rocket, in seconds. The alley's countdown follows it. */
-const CYCLE = 36;
-const IGNITION = 10;
-const LIFTOFF = 12.5;
-/** Seconds to ignition (negative once the engines are lit). */
-const tMinus = (t: number) => IGNITION - (t % CYCLE);
+/**
+ * The spaceport's big rocket launches once for each token that graduates from a launchpad (the
+ * live feed's "graduated" event). A launch runs SEQ seconds from the graduation: a short countdown,
+ * ignition, liftoff, then a new rocket is rolled out onto the pad. Graduations that land mid-launch
+ * wait their turn, one at a time. The alley's countdown board follows the same launch.
+ */
+const SEQ = 31;
+const IGNITION = 5;
+const LIFTOFF = 7.5;
+export interface Graduation {
+  /** Arrival time (any increasing number: a new value means a new graduation). */
+  at: number;
+  name: string;
+}
+const launches = { start: -Infinity, name: "", queue: [] as string[], lastAt: 0 };
+/** Seconds into the current launch at scene time t, or null when the pad is idle. */
+function launchT(t: number): number | null {
+  if (t - launches.start >= SEQ && launches.queue.length) {
+    launches.name = launches.queue.shift()!;
+    launches.start = t;
+  }
+  const T = t - launches.start;
+  return T >= 0 && T < SEQ ? T : null;
+}
+/** Feeds graduations from the live feed into the launch schedule. */
+function useGraduations(grad: Graduation | null | undefined) {
+  useEffect(() => {
+    if (!grad || grad.at === launches.lastAt) return;
+    launches.lastAt = grad.at;
+    // Keep at most one waiting: a burst of graduations is one more launch, not a long backlog.
+    launches.queue = [grad.name];
+  }, [grad]);
+}
 
 /** A logo plate turned toward the city view (the camera looks from the south-east). */
 function LogoPlate({ tex, w }: { tex: THREE.Texture; w: number }) {
@@ -310,11 +337,17 @@ function Countdown({ x, z }: { x: number; z: number }) {
   const { tex, draw } = useCanvasText(512, 160);
   const last = useRef("");
   useFrame(({ clock }) => {
-    const s = tMinus(clock.elapsedTime);
-    const text = s > 0 ? `T-00:${String(Math.ceil(s)).padStart(2, "0")}` : s > IGNITION - LIFTOFF ? "IGNITION" : "LIFTOFF!";
+    const T = launchT(clock.elapsedTime);
+    const name = launches.name.toUpperCase().slice(0, 14);
+    const [text, color] =
+      T == null ? ["STANDBY", "#94a3b8"]
+      : T < IGNITION ? [`T-00:${String(Math.ceil(IGNITION - T)).padStart(2, "0")}`, "#fbbf24"]
+      : T < LIFTOFF ? ["IGNITION", "#fb923c"]
+      : T < LIFTOFF + 5 ? ["LIFTOFF!", "#4ade80"]
+      : [name || "GRADUATED", "#f472b6"];
     if (text !== last.current) {
       last.current = text;
-      draw(text, s > 0 ? "#fbbf24" : "#4ade80", "#0b1020", 100);
+      draw(text, color, "#0b1020", text.length > 9 ? Math.max(44, Math.floor(880 / text.length)) : 100);
     }
   });
   return (
@@ -703,24 +736,25 @@ function LaunchComplex() {
     if (top.current) top.current.position.y = R * 0.7 + H;
   }, []);
   useFrame(({ clock }, dt) => {
-    const t = clock.elapsedTime % CYCLE;
+    // Idle on the pad (no launch running) behaves like the moment before the countdown.
+    const t = launchT(clock.elapsedTime) ?? -1;
     const g = rocket.current;
     if (!g) return;
     // Rolled back out after the last flight: grows up out of the pad.
-    const lit = t > IGNITION && t < CYCLE - 6;
+    const lit = t > IGNITION && t < SEQ - 6;
     const flying = t > LIFTOFF;
     const climb = flying ? Math.min(400, 0.5 * 2.6 * (t - LIFTOFF) ** 2) : 0;
     g.position.y = 0.2 + climb;
-    g.visible = climb < 380 && !(t > CYCLE - 6 && t < CYCLE - 3);
-    const roll = t > CYCLE - 3 ? (t - (CYCLE - 3)) / 3 : 1;
-    g.scale.setScalar(t > CYCLE - 3 ? roll : 1);
-    if (t > CYCLE - 3) g.position.y = 0.2;
+    g.visible = climb < 380 && !(t > SEQ - 6 && t < SEQ - 3);
+    const roll = t > SEQ - 3 ? (t - (SEQ - 3)) / 3 : 1;
+    g.scale.setScalar(t > SEQ - 3 ? roll : 1);
+    if (t > SEQ - 3) g.position.y = 0.2;
     if (flame.current) {
       flame.current.visible = lit && climb < 380;
       flame.current.scale.set(1, 0.8 + Math.random() * 0.5 + (flying ? 0.6 : 0), 1);
     }
     // The access arm swings away before ignition.
-    if (arm.current) arm.current.rotation.y += ((t > IGNITION - 3 && t < CYCLE - 3 ? -1.4 : 0) - arm.current.rotation.y) * 0.05;
+    if (arm.current) arm.current.rotation.y += ((t > IGNITION - 3 && t < SEQ - 3 ? -1.4 : 0) - arm.current.rotation.y) * 0.05;
     // Smoke: billowing from the pad at ignition, then a trail behind the rocket.
     if (lit && climb < 300) {
       const k = flying ? 2 : 3;
@@ -1122,7 +1156,8 @@ function MilitaryBase() {
   );
 }
 
-export function Launchpad({ buildings = [], onProject }: { buildings?: SceneBuilding[]; onProject?: (coinId: string) => void }) {
+export function Launchpad({ buildings = [], onProject, graduation }: { buildings?: SceneBuilding[]; onProject?: (coinId: string) => void; graduation?: Graduation | null }) {
+  useGraduations(graduation);
   const garden = useMemo(
     () => buildings.filter((b) => b.district === "launchpad-alley" && !b.landmark).sort((a, b) => b.marketCap - a.marketCap),
     [buildings],

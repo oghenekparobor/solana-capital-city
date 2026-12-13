@@ -11,7 +11,8 @@ import { BOUNDS, CITY_CENTRE } from "./layout";
 import { camera as camApi, followStore, levelStore, sim, type Level } from "./sim";
 
 const OFFSET = new THREE.Vector3(40, 62, 40);
-export const fitZoom = (w: number, h: number) => Math.min(w / 112, h / 72);
+/** Zoom that frames the city. Phones (portrait, narrow) frame its middle instead of the whole width. */
+export const fitZoom = (w: number, h: number) => (w < 768 ? Math.min(w / 62, h / 72) : Math.min(w / 112, h / 72));
 export const LEVEL_ZOOM: Record<Level, number> = { 0: 1, 1: 2.0, 2: 3.6 };
 
 export function CameraRig() {

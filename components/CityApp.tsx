@@ -28,8 +28,11 @@ import {
   Kpis,
   Loader,
   MarketMovers,
+  MobileSheet,
+  MobileTabs,
   MoneyFlows,
   ProjectList,
+  Search,
   SiteList,
   Timeline,
   ToolRail,
@@ -58,6 +61,21 @@ interface Timelapse {
   idx: number;
 }
 
+const TAB_TITLE: Record<Tab, string> = { overview: "Overview", districts: "Districts", projects: "Projects", wallets: "Wallets", gates: "Gates", slum: "The Slum" };
+
+/** Phone-sized screens (under Tailwind's md breakpoint). */
+function useIsMobile() {
+  const [m, setM] = useState(false);
+  useEffect(() => {
+    const q = window.matchMedia("(max-width: 767px)");
+    const on = () => setM(q.matches);
+    on();
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  return m;
+}
+
 export default function CityApp() {
   const [city, setCity] = useState<CityPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,13 +102,22 @@ export default function CityApp() {
   const [prices, setPrices] = useState<Record<string, [number, number, number | null]>>({});
   const [layers, setLayers] = useState({ trades: true, rotation: true, gates: true });
   const [project, setProject] = useState<string | null>(null);
-  const [rocketLaunch, setRocketLaunch] = useState(0);
+  const [graduation, setGraduation] = useState<{ at: number; name: string } | null>(null);
+  const mobile = useIsMobile();
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const gradSeq = useRef(0);
   // ---- the Slum: fallen and quiet projects behind the city ----
   const [slum, setSlum] = useState<SlumPayload | null>(null);
   const [slumPick, setSlumPick] = useState<string | null>(null);
   const slumRef = useRef<SlumPayload | null>(null);
+  // Phones: picking something on the map opens its card in the sheet.
+  const picked = project ?? selected ?? slumPick;
+  const [lastPicked, setLastPicked] = useState<string | null>(null);
+  if (picked !== lastPicked) {
+    setLastPicked(picked);
+    if (picked) setSheetOpen(true);
+  }
   useEffect(() => {
     slumRef.current = slum;
   }, [slum]);
@@ -246,10 +273,10 @@ export default function CityApp() {
       else if (ev.type === "price") setPrices((p) => ({ ...p, ...(ev.d as Record<string, [number, number, number | null]>) }));
       else if (ev.type === "graduated") {
         const g = ev.d as { name: string | null; symbol: string | null };
-        setRocketLaunch(performance.now());
         // Unique keys (several can land in one millisecond), and one line per token per 10 minutes.
         // Names arrive HTML-escaped ("Alice &amp; Bob").
         const name = (g.name ?? g.symbol ?? "A token").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+        setGraduation({ at: performance.now(), name: g.symbol ? `$${g.symbol}` : name });
         const text = `${name} graduated from a launchpad`;
         setGrads((l) =>
           l.some((x) => x.text === text && Date.now() - x.ts < 600_000)
@@ -813,82 +840,8 @@ export default function CityApp() {
     );
   }
 
-  const top = "top-[4.25rem]";
-  const bottomOf = tab === "overview" || tab === "wallets" ? "bottom-[19rem]" : "bottom-[5.25rem]";
-
-  return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#efeae0]">
-      <div className="absolute inset-x-0 bottom-0 top-14">
-        {view && (
-          <CityScene
-            districts={view.districts}
-            buildings={view.buildings}
-            routes={view.routes}
-            replay={tl.active}
-            replayCrowd={tl.active && !replayRecorded}
-            slum={slum}
-            onSlumPick={pickSlum}
-            onSlum={openSlum}
-            capRange={capRange}
-            ltRange={ltRange}
-            avatarDistrict={residency?.home ?? null}
-            selected={selected}
-            night={night}
-            flow={flows ? { net: flows.net, rotations: flows.rotations, gateNet: flows.gate.net, reservePct: flows.reserve.pctOfCity } : null}
-            layers={layers}
-            net5m={net5m}
-            trending={flows?.extras.trending ?? []}
-            rocketLaunch={rocketLaunch}
-            hideLabels={hideLabels}
-            onDistrict={pickDistrict}
-            onProject={(id) => {
-              openProject(id);
-            }}
-            onModels={onModels}
-            onCanvas={(c) => {
-              canvasRef.current = c;
-              if (c) setSceneReady(true);
-            }}
-          />
-        )}
-      </div>
-
-      <Tooltip districtName={nameOf} />
-
-      <TopBar
-        tab={tab}
-        onTab={goTab}
-        live={live}
-        replayTime={tl.active ? (view?.time ?? null) : null}
-        search={searchOptions}
-        onSearch={(o) => (o.kind === "district" ? pickDistrict(o.id) : pickProject(o.id))}
-        right={
-          <div className="flex items-center gap-1.5">
-            <Link href="/leaderboard" className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-[#f1ede4] hover:text-slate-900">
-              Leaderboard
-            </Link>
-            <button onClick={() => setAbout(true)} className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-[#f1ede4] hover:text-slate-900">
-              About
-            </button>
-            {wallet && residency && (
-              <button
-                onClick={() => setResidencyOpen((o) => !o)}
-                title="Your residency in the city"
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-sm font-semibold ${residencyOpen ? "border-slate-900 bg-slate-900 text-white" : "border-[#e6e1d5] bg-white text-slate-800 hover:bg-[#f4f1ea]"}`}
-              >
-                <span className="h-2 w-2 rounded-full bg-orange-500" />
-                Home · {residency.home ? nameOf(residency.home) : "Outskirts"}
-              </button>
-            )}
-            <div className="cc-wallet">
-              <WalletMultiButton />
-            </div>
-          </div>
-        }
-      />
-
-      {/* left column */}
-      <div className={`pointer-events-none absolute left-3 ${top} ${bottomOf} flex flex-col gap-2`}>
+  const leftPanel = (
+    <>
         {tab === "overview" && (
           <div className="flex w-56 flex-col gap-2">
             <WindowSwitch win={win} onWin={setWin} />
@@ -923,10 +876,10 @@ export default function CityApp() {
             <Kpis flows={flows} nameOf={nameOf} />
           </div>
         )}
-      </div>
-
-      {/* right column: residency, wallet, the tab's card */}
-      <div className={`pointer-events-none absolute right-16 ${top} ${bottomOf} flex flex-col items-end gap-2 overflow-hidden`}>
+    </>
+  );
+  const rightPanel = (
+    <>
         {wallet && residency && residencyOpen && (
           <Panel>
             <ResidencyCard data={residency} player={player} onClose={() => setResidencyOpen(false)} onCall={() => openCall(null)} getCanvas={() => canvasRef.current} />
@@ -936,10 +889,118 @@ export default function CityApp() {
         {walletError && <Panel className="max-w-xs px-4 py-3 text-sm text-rose-700">Could not read wallet: {walletError}</Panel>}
         {tab !== "wallets" && <WalletCard nameOf={nameOf} symbolOf={symbolOf} />}
         <div className="flex min-h-0 flex-col">{rightCard}</div>
+    </>
+  );
+  const widePanel =
+    tab === "overview" && view ? <FlowPlan hourly={hourly} districts={view.districts} onDistrict={pickDistrict} /> : tab === "wallets" ? <Journey nameOf={nameOf} symbolOf={symbolOf} /> : null;
+
+  const top = "top-[4.25rem]";
+  const bottomOf = tab === "overview" || tab === "wallets" ? "bottom-[19rem]" : "bottom-[5.25rem]";
+
+  return (
+    <main className="relative h-screen w-screen overflow-hidden bg-[#efeae0]">
+      <div className="absolute inset-x-0 bottom-0 top-14">
+        {view && (
+          <CityScene
+            districts={view.districts}
+            buildings={view.buildings}
+            routes={view.routes}
+            replay={tl.active}
+            replayCrowd={tl.active && !replayRecorded}
+            slum={slum}
+            onSlumPick={pickSlum}
+            onSlum={openSlum}
+            capRange={capRange}
+            ltRange={ltRange}
+            avatarDistrict={residency?.home ?? null}
+            selected={selected}
+            night={night}
+            flow={flows ? { net: flows.net, rotations: flows.rotations, gateNet: flows.gate.net, reservePct: flows.reserve.pctOfCity } : null}
+            layers={layers}
+            net5m={net5m}
+            trending={flows?.extras.trending ?? []}
+            graduation={graduation}
+            hideLabels={hideLabels}
+            onDistrict={pickDistrict}
+            onProject={(id) => {
+              openProject(id);
+            }}
+            onModels={onModels}
+            onCanvas={(c) => {
+              canvasRef.current = c;
+              if (c) setSceneReady(true);
+            }}
+          />
+        )}
       </div>
 
+      <Tooltip districtName={nameOf} />
+
+      <MobileTabs tab={tab} onTab={goTab}>
+        {wallet && residency && (
+          <button
+            onClick={() => {
+              setResidencyOpen((o) => !o);
+              setSheetOpen(true);
+            }}
+            className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[13px] font-semibold ${residencyOpen ? "bg-slate-900 text-white" : "text-slate-700"}`}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+            Home
+          </button>
+        )}
+        <Link href="/leaderboard" className="shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-[13px] font-medium text-slate-600">
+          Leaderboard
+        </Link>
+        <button onClick={() => setAbout(true)} className="shrink-0 rounded-lg px-2.5 py-1 text-[13px] font-medium text-slate-600">
+          About
+        </button>
+      </MobileTabs>
+
+      <TopBar
+        tab={tab}
+        onTab={goTab}
+        live={live}
+        replayTime={tl.active ? (view?.time ?? null) : null}
+        search={searchOptions}
+        onSearch={(o) => (o.kind === "district" ? pickDistrict(o.id) : pickProject(o.id))}
+        right={
+          <div className="flex items-center gap-1.5">
+            <Link href="/leaderboard" className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-[#f1ede4] hover:text-slate-900 max-md:hidden">
+              Leaderboard
+            </Link>
+            <button onClick={() => setAbout(true)} className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-[#f1ede4] hover:text-slate-900 max-md:hidden">
+              About
+            </button>
+            {wallet && residency && (
+              <button
+                onClick={() => setResidencyOpen((o) => !o)}
+                title={`Your residency in the city · ${residency.home ? nameOf(residency.home) : "Outskirts"}`}
+                className={`flex items-center gap-1.5 max-md:hidden whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-sm font-semibold ${residencyOpen ? "border-slate-900 bg-slate-900 text-white" : "border-[#e6e1d5] bg-white text-slate-800 hover:bg-[#f4f1ea]"}`}
+              >
+                <span className="h-2 w-2 rounded-full bg-orange-500" />
+                <span className="min-[1700px]:hidden">Home</span>
+                <span className="max-[1699px]:hidden">Home · {residency.home ? nameOf(residency.home) : "Outskirts"}</span>
+              </button>
+            )}
+            <div className="cc-wallet">
+              <WalletMultiButton />
+            </div>
+          </div>
+        }
+      />
+
+      {!mobile && (
+        <>
+          {/* left column */}
+          <div className={`pointer-events-none absolute left-3 ${top} ${bottomOf} flex flex-col gap-2`}>{leftPanel}</div>
+          {/* right column: residency, wallet, the tab's card */}
+          <div className={`pointer-events-none absolute right-16 ${top} ${bottomOf} flex flex-col items-end gap-2 overflow-hidden`}>{rightPanel}</div>
+        </>
+      )}
+
       {/* map tool rail */}
-      <div className="absolute right-3 top-1/2 -translate-y-1/2">
+      <div className="absolute right-2 top-[6.5rem] md:right-3 md:top-1/2 md:-translate-y-1/2">
         <ToolRail
           hideLabels={hideLabels}
           onLabels={() => setHideLabels((h) => !h)}
@@ -951,19 +1012,21 @@ export default function CityApp() {
         />
       </div>
 
-      {toast && <div className="absolute left-1/2 top-[4.5rem] z-30 -translate-x-1/2">{<Toast>{toast}</Toast>}</div>}
-      {sharing && <div className="absolute left-1/2 top-[4.5rem] z-30 -translate-x-1/2"><Toast>Saving the headline card…</Toast></div>}
+      {toast && <div className="absolute left-1/2 top-[6.75rem] z-30 w-max max-w-[92vw] -translate-x-1/2 md:top-[4.5rem]">{<Toast>{toast}</Toast>}</div>}
+      {sharing && <div className="absolute left-1/2 top-[6.75rem] z-30 -translate-x-1/2 md:top-[4.5rem]"><Toast>Saving the headline card…</Toast></div>}
 
       {/* bottom: the tab's wide panel, then the timeline */}
       <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col gap-2">
-        {tab === "overview" && view && (
-          <div className="pointer-events-auto mr-[3.25rem]">
-            <FlowPlan hourly={hourly} districts={view.districts} onDistrict={pickDistrict} />
-          </div>
-        )}
-        {tab === "wallets" && (
-          <div className="pointer-events-auto mr-[3.25rem]">
-            <Journey nameOf={nameOf} symbolOf={symbolOf} />
+        {!mobile && widePanel && <div className="pointer-events-auto mr-[3.25rem]">{widePanel}</div>}
+        {mobile && (
+          <div className="pointer-events-auto">
+            <MobileSheet title={TAB_TITLE[tab]} open={sheetOpen} onToggle={() => setSheetOpen((o) => !o)} resetKey={`${tab}-${picked ?? ""}`}>
+              <Search options={searchOptions} onPick={(o) => (o.kind === "district" ? pickDistrict(o.id) : pickProject(o.id))} wide />
+              {/* A picked district, project or resident: its card first. */}
+              {picked ? rightPanel : leftPanel}
+              {picked ? leftPanel : rightPanel}
+              {widePanel}
+            </MobileSheet>
           </div>
         )}
         <div className="pointer-events-auto">
@@ -999,7 +1062,7 @@ export default function CityApp() {
           <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="font-semibold underline">
             Data provided by CoinGecko
           </a>
-          <span>Live: DEX trades on Solana via CoinGecko · Daily: share of market cap moved · Models by Kenney (CC0)</span>
+          <span className="max-md:hidden">Live: DEX trades on Solana via CoinGecko · Daily: share of market cap moved</span>
         </div>
       </div>
 

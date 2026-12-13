@@ -80,7 +80,9 @@ export function Projector({ labels }: { labels: Label[] }) {
     }
     // Movers: the largest trades get wallet labels at every level (more as you zoom in),
     // the selected one always. Labels that would overlap one already placed are skipped.
-    const cap = level === 0 ? 8 : level === 1 ? 20 : MOVER_LABELS;
+    // Fewer on a phone, where the labels would cover the map.
+    const narrow = window.innerWidth < 768;
+    const cap = level === 0 ? (narrow ? 3 : 8) : level === 1 ? (narrow ? 8 : 20) : MOVER_LABELS;
     const sel = sim.selected;
     const ranked = [...sim.movers].sort((a, b) => (b.id === sel ? 1 : 0) - (a.id === sel ? 1 : 0) || b.usd - a.usd);
     const placed: [number, number][] = [];

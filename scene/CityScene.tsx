@@ -58,7 +58,8 @@ export interface SceneProps {
   net5m: Record<string, number>;
   trending: string[];
   avatarDistrict: string | null;
-  rocketLaunch: number;
+  /** The latest launchpad graduation from the live feed: launches the spaceport rocket. */
+  graduation?: { at: number; name: string } | null;
   /** Hide every DOM label (the map tool rail's eye button). */
   hideLabels?: boolean;
   onDistrict: (id: string) => void;
@@ -207,7 +208,7 @@ function SceneContents(props: SceneProps & { spots: Spot[]; spotMap: Map<string,
       <AIRow buildings={buildings} onProject={onProject} />
       <DepinYard buildings={buildings} onProject={onProject} />
       <MemeTown buildings={buildings} onProject={onProject} />
-      <Launchpad buildings={buildings} onProject={onProject} />
+      <Launchpad buildings={buildings} onProject={onProject} graduation={props.graduation} />
       <Slum slum={props.slum ?? null} onPick={(id) => props.onSlumPick?.(id)} />
       <SlumLife />
       <Suspense fallback={null}>
@@ -259,7 +260,8 @@ function CityScene(props: SceneProps) {
       const s = SLOTS[d.slot];
       return {
         key: `d-${d.id}`,
-        pos: [(s.X + s.X1) / 2, 0.8, s.Y1 + 0.3] as [number, number, number],
+        // Over the block's empty centre lot, so the sign stays inside its own district.
+        pos: [(s.X + s.X1) / 2, 0.8, (s.Y + s.Y1) / 2] as [number, number, number],
         min: 0,
         max: 1,
         node: <DistrictSign d={d} selected={selected === d.id} />,

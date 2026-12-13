@@ -358,11 +358,7 @@ export function AboutOverlay({ onClose }: { onClose: () => void }) {
           <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 underline">
             Data provided by CoinGecko
           </a>
-          . Wallet holdings and transaction parsing via Helius. 3D models by{" "}
-          <a href="https://kenney.nl" target="_blank" rel="noreferrer" className="underline">
-            Kenney
-          </a>{" "}
-          (CC0).
+          . Wallet holdings and transaction parsing via Helius.
         </p>
       </div>
     </Modal>

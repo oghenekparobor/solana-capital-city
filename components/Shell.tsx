@@ -118,7 +118,7 @@ export interface SearchOption {
   image?: string | null;
 }
 
-function Search({ options, onPick }: { options: SearchOption[]; onPick: (o: SearchOption) => void }) {
+export function Search({ options, onPick, wide = false }: { options: SearchOption[]; onPick: (o: SearchOption) => void; wide?: boolean }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
@@ -138,7 +138,7 @@ function Search({ options, onPick }: { options: SearchOption[]; onPick: (o: Sear
     return options.filter((o) => o.label.toLowerCase().includes(s) || o.sub.toLowerCase().includes(s)).slice(0, 8);
   }, [q, options]);
   return (
-    <div className="relative w-[min(26rem,24vw)] min-w-[11rem]">
+    <div className={`relative ${wide ? "w-full" : "w-[min(26rem,20vw)] min-w-[9rem]"}`}>
       <div className="flex items-center gap-2 rounded-lg border border-[#e6e1d5] bg-[#f4f1ea] px-3 py-1.5 text-sm text-slate-500">
         <Icon d={I.search} className="h-4 w-4 shrink-0" />
         <input
@@ -210,62 +210,101 @@ export function TopBar({
   const now = useClock();
   const clock = now ? now.toISOString().slice(11, 19) : "--:--:--";
   return (
-    <header className="pointer-events-auto absolute inset-x-0 top-0 z-20 flex h-14 items-center gap-3 border-b border-[#e6e1d5] bg-[#fcfbf7]/95 px-4 backdrop-blur">
-      <div className="flex items-center gap-2 pr-2">
+    <header className="pointer-events-auto absolute inset-x-0 top-0 z-20 flex h-14 items-center gap-2 border-b border-[#e6e1d5] bg-[#fcfbf7]/95 px-3 backdrop-blur md:gap-3 md:px-4">
+      <div className="flex shrink-0 items-center gap-2 pr-2">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-[#f5c451]">
           <Icon d="M3 21h18M5 21V10l4-3v14M13 21V5l6 3v13M9 12h.01M16 10h.01M16 14h.01" className="h-5 w-5" />
         </div>
-        <span className="whitespace-nowrap text-lg font-extrabold tracking-tight text-slate-900">Capital City</span>
+        <span className="whitespace-nowrap text-base font-extrabold tracking-tight text-slate-900 md:text-lg">Capital City</span>
       </div>
-      <nav className="flex items-center gap-1">
+      <nav className="hidden min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] md:flex">
         {TABS.map((t) => (
           <button
             key={t.id}
             onClick={() => onTab(t.id)}
-            className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+            title={t.label}
+            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium transition xl:px-3 ${
               tab === t.id ? "bg-orange-50 text-orange-600" : "text-slate-600 hover:bg-[#f1ede4] hover:text-slate-900"
             }`}
           >
             <Icon d={t.icon} className="h-4 w-4" />
-            {t.label}
+            <span className="max-xl:hidden">{t.label}</span>
           </button>
         ))}
       </nav>
-      <div className="mx-auto">
+      <div className="mx-auto hidden min-w-0 shrink md:block">
         <Search options={search} onPick={onSearch} />
       </div>
+      <div className="ml-auto md:hidden" />
       <div className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e6e1d5] bg-white px-2.5 py-1.5 text-sm text-slate-700 2xl:flex">
         <Icon d={I.pin} className="h-4 w-4 text-orange-500" />
         Solana · Capital City
       </div>
-      <div className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e6e1d5] bg-white px-2.5 py-1.5 font-mono text-xs text-slate-700">
+      <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e6e1d5] bg-white px-2 py-1.5 font-mono text-xs text-slate-700 md:px-2.5">
         {replayTime ? (
           <>
             <span className="h-2 w-2 rounded-full bg-amber-500" />
-            <span className="font-sans text-sm font-semibold text-amber-700">Replay</span> {utcStamp(replayTime)}
+            <span className="font-sans text-sm font-semibold text-amber-700">Replay</span> <span className="max-md:hidden">{utcStamp(replayTime)}</span>
           </>
         ) : (
           <>
             <span className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-slate-400"}`} />
             <span className={`font-sans text-sm font-semibold ${live ? "text-emerald-700" : "text-slate-500"}`}>{live ? "Live" : live === false ? "Paused" : "Connecting"}</span>
-            {clock} UTC
+            <span className="max-xl:hidden">{clock} UTC</span>
           </>
         )}
       </div>
-      {right}
+      <div className="shrink-0">{right}</div>
     </header>
+  );
+}
+
+/** Phones: the tabs in a scrolling strip under the header, with extra links at the end. */
+export function MobileTabs({ tab, onTab, children }: { tab: Tab; onTab: (t: Tab) => void; children?: ReactNode }) {
+  return (
+    <nav className="pointer-events-auto absolute inset-x-0 top-14 z-20 flex gap-1 overflow-x-auto border-b border-[#e6e1d5] bg-[#fcfbf7]/95 px-2 py-1.5 backdrop-blur [scrollbar-width:none] md:hidden">
+      {TABS.map((t) => (
+        <button
+          key={t.id}
+          onClick={() => onTab(t.id)}
+          className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[13px] font-medium ${tab === t.id ? "bg-orange-50 text-orange-600" : "text-slate-600"}`}
+        >
+          <Icon d={t.icon} className="h-3.5 w-3.5" />
+          {t.label}
+        </button>
+      ))}
+      {children}
+    </nav>
+  );
+}
+
+/** Phones: the tab's panels in a sheet above the timeline, folded down to its title bar. */
+export function MobileSheet({ title, open, onToggle, resetKey, children }: { title: string; open: boolean; onToggle: () => void; resetKey?: string; children: ReactNode }) {
+  return (
+    <Card className="flex flex-col overflow-hidden">
+      <button onClick={onToggle} aria-expanded={open} className="flex flex-col px-4 pb-2 pt-1.5 text-left">
+        <span className="mx-auto mb-1.5 h-1 w-10 rounded-full bg-slate-300" />
+        <span className="flex w-full items-center">
+          <span className="text-sm font-bold text-slate-900">{title}</span>
+          <span className="ml-auto text-xs font-semibold text-slate-500">{open ? "Hide" : "Show"}</span>
+        </span>
+      </button>
+      {open && (
+        <div key={resetKey} className="cc-sheet flex max-h-[42vh] flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2 [&_*]:max-w-full [&_.max-h-full]:!max-h-none [&_.rounded-xl]:!w-full [&>*]:w-full [&>*]:shrink-0">{children}</div>
+      )}
+    </Card>
   );
 }
 
 // ---------- map tool rail ----------
 
-function RailBtn({ icon, title, onClick, active }: { icon: string; title: string; onClick: () => void; active?: boolean }) {
+function RailBtn({ icon, title, onClick, active, className = "" }: { icon: string; title: string; onClick: () => void; active?: boolean; className?: string }) {
   return (
     <button
       title={title}
       aria-label={title}
       onClick={onClick}
-      className={`flex h-9 w-9 items-center justify-center rounded-lg border border-[#e6e1d5] shadow-sm transition ${
+      className={`flex h-8 w-8 items-center justify-center rounded-lg border border-[#e6e1d5] shadow-sm transition md:h-9 md:w-9 ${className} ${
         active ? "bg-slate-900 text-white" : "bg-[#fcfbf7] text-slate-600 hover:bg-white hover:text-slate-900"
       }`}
     >
@@ -299,12 +338,13 @@ export function ToolRail({
       <RailBtn
         icon={I.full}
         title="Full screen"
+        className="max-md:hidden"
         onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}
       />
       <RailBtn icon={I.share} title="Save a headline card" onClick={onShare} />
       <div className="h-1" />
-      <RailBtn icon={I.plus} title="Zoom in" onClick={() => camera.zoomBy(1.5)} />
-      <RailBtn icon={I.minus} title="Zoom out" onClick={() => camera.zoomBy(1 / 1.5)} />
+      <RailBtn icon={I.plus} title="Zoom in" onClick={() => camera.zoomBy(1.5)} className="max-md:hidden" />
+      <RailBtn icon={I.minus} title="Zoom out" onClick={() => camera.zoomBy(1 / 1.5)} className="max-md:hidden" />
       <RailBtn icon={I.rotate} title="Rotate (Q / E)" onClick={() => camera.rotate(-Math.PI / 4)} />
       <RailBtn icon={I.home} title="Whole city" onClick={() => camera.reset()} />
     </div>
@@ -1085,12 +1125,12 @@ export function Timeline({
   };
   const btn = "flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-[#f1ede4] hover:text-slate-900 disabled:opacity-30";
   return (
-    <Card className="flex items-center gap-3 px-3 py-2">
+    <Card className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 md:flex-nowrap">
       <div className="flex items-center gap-0.5">
-        <button className={btn} title="Start of the replay" onClick={() => onScrub(0)}>
+        <button className={`${btn} max-md:hidden`} title="Start of the replay" onClick={() => onScrub(0)}>
           <Icon d={I.back} />
         </button>
-        <button className={btn} title="Back" onClick={() => onScrub(Math.max(0, progress - 0.1))} disabled={!active}>
+        <button className={`${btn} max-md:hidden`} title="Back" onClick={() => onScrub(Math.max(0, progress - 0.1))} disabled={!active}>
           <Icon d={I.rew} />
         </button>
         <button
@@ -1101,18 +1141,18 @@ export function Timeline({
         >
           <Icon d={playing ? I.pause : I.play} className="h-4 w-4 fill-current" />
         </button>
-        <button className={btn} title="Forward" onClick={() => onScrub(Math.min(1, progress + 0.1))} disabled={!active}>
+        <button className={`${btn} max-md:hidden`} title="Forward" onClick={() => onScrub(Math.min(1, progress + 0.1))} disabled={!active}>
           <Icon d={I.fwd} />
         </button>
         <button className={btn} title="Back to live" onClick={onLive} disabled={!active}>
           <Icon d={I.end} />
         </button>
       </div>
-      <div className="w-36 shrink-0 leading-tight">
-        <div className="font-mono text-base font-bold text-slate-900">{active ? utcStamp(time).replace(" UTC", "") : now ? now.toISOString().slice(11, 19) : "--:--:--"}</div>
+      <div className="shrink-0 leading-tight max-md:mr-auto md:w-36">
+        <div className="font-mono text-sm font-bold text-slate-900 md:text-base">{active ? utcStamp(time).replace(" UTC", "") : now ? now.toISOString().slice(11, 19) : "--:--:--"}</div>
         <div className={`text-[11px] font-semibold ${active ? "text-amber-600" : "text-emerald-600"}`}>{loading ? "Loading history…" : active ? (days === 1 ? "Replay · 24 hours" : `Replay · ${days} days`) : "Live · last 24 hours"}</div>
       </div>
-      <div className="relative flex-1">
+      <div className="relative min-w-0 flex-1 max-md:order-last max-md:basis-full">
         {active ? (
           <div ref={track} className="relative h-8 cursor-pointer" onPointerDown={(e) => scrub(e.clientX)} onPointerMove={(e) => e.buttons === 1 && scrub(e.clientX)}>
             <div className="absolute inset-x-0 top-3 h-1.5 rounded-full bg-[#ebe6da]" />
@@ -1157,7 +1197,7 @@ export function Timeline({
           </button>
         ))}
       </div>
-      <button onClick={onRecord} disabled={loading || recording} title="Record the replay as a video clip" className="rounded-lg border border-[#e6e1d5] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#f1ede4] disabled:opacity-50">
+      <button onClick={onRecord} disabled={loading || recording} title="Record the replay as a video clip" className="rounded-lg border border-[#e6e1d5] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#f1ede4] disabled:opacity-50 max-md:hidden">
         {recording ? "● Recording" : "Export clip"}
       </button>
     </Card>
@@ -1180,7 +1220,7 @@ export function Loader({ steps }: { steps: { label: string; done: boolean }[] })
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#f3efe6] [background-image:linear-gradient(#e9e4d8_1px,transparent_1px),linear-gradient(90deg,#e9e4d8_1px,transparent_1px)] [background-size:28px_28px]">
       <div className="absolute left-8 top-6 font-mono text-[11px] uppercase tracking-[0.2em] text-slate-500">Chart 101 · Solana mainnet</div>
-      <div className="absolute right-8 top-6 font-mono text-[11px] uppercase tracking-[0.2em] text-slate-500">Capital City · Operations</div>
+      <div className="absolute right-8 top-6 font-mono text-[11px] uppercase tracking-[0.2em] text-slate-500 max-md:hidden">Capital City · Operations</div>
       <div className="absolute bottom-6 left-8 font-mono text-[11px] text-slate-500">Data provided by CoinGecko</div>
       <div className="w-[22rem]">
         <svg viewBox="0 0 300 150" className="mx-auto w-72">

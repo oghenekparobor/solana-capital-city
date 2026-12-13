@@ -22,7 +22,24 @@ body {
   padding: 0 12px !important;
   background: #0f172a !important;
   color: #fff !important;
+  max-width: 11rem !important;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .wallet-adapter-button-trigger:hover {
   background: #334155 !important;
 }
+
+/* Phones: a smaller wallet button in the header. */
+@media (max-width: 767px) {
+  .cc-wallet .wallet-adapter-button-trigger {
+    height: 30px !important;
+    font-size: 0.75rem !important;
+    padding: 0 9px !important;
+    max-width: 8.5rem !important;
+  }
+  .wallet-adapter-button-start-icon {
+    display: none !important;
+  }
+}
+
