@@ -8,7 +8,7 @@ import type { CityPayload, HistoryPayload } from "@/lib/data";
 import { usd as usdFmt, utcStamp } from "@/lib/format";
 import { routeCrowd, buildHeadline, type Headline, type Route } from "@/lib/rotation";
 import { cityCard, download, startClipRecorder } from "@/lib/share";
-import { frameAt, shareSeries, type ReplayDays } from "@/lib/timelapse";
+import { frameAt, replayFlowLayer, shareSeries, type ReplayDays } from "@/lib/timelapse";
 import type { FlowsPayload } from "@/lib/live/flows";
 import type { SceneBuilding, SceneDistrict } from "@/scene/CityScene";
 import type { HourlyPayload, ReplayTrades as ReplayTradesPayload } from "@/lib/live/flows";
@@ -467,6 +467,17 @@ export default function CityApp() {
   }, [city]);
 
   const replayFrame = useMemo(() => (tl.active && hist ? frameAt(hist, tl.idx) : null), [tl.active, tl.idx, hist]);
+  // Money moving during a replay: net buying and rotations over the trailing 24 replayed hours,
+  // or the share shifts where nothing was recorded yet. Recomputed once per replayed hour.
+  const replayFlow = useMemo(() => {
+    if (replayHour < 0 || !hist) return null;
+    const recs = [];
+    for (let i = Math.max(0, replayHour - 23); i <= replayHour; i++) {
+      const rec = replayByHour.get(Date.parse(hist.start) + i * 3600_000);
+      if (rec) recs.push(rec);
+    }
+    return replayFlowLayer(frameAt(hist, replayHour).shifts, recs);
+  }, [replayHour, hist, replayByHour]);
   // Crowd routes change every six replayed hours so walkers are not reset every frame.
   const routeIdx = tl.active && hist ? Math.floor(tl.idx / 6) * 6 : -1;
   const replayRoutes = useMemo<Route[] | null>(
@@ -915,7 +926,13 @@ export default function CityApp() {
             avatarDistrict={residency?.home ?? null}
             selected={selected}
             night={night}
-            flow={flows ? { net: flows.net, rotations: flows.rotations, gateNet: flows.gate.net, reservePct: flows.reserve.pctOfCity } : null}
+            flow={
+              replayFlow
+                ? { net: replayFlow.net, rotations: replayFlow.rotations, gateNet: null, reservePct: flows?.reserve.pctOfCity ?? null }
+                : flows
+                  ? { net: flows.net, rotations: flows.rotations, gateNet: flows.gate.net, reservePct: flows.reserve.pctOfCity }
+                  : null
+            }
             layers={layers}
             gates={flows ? { usdc: flows.gate.usdc, usdt: flows.gate.usdt, net: flows.gate.net } : null}
             onGates={() => goTab("gates")}

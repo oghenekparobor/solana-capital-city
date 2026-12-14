@@ -72,3 +72,53 @@ export function shareSeries(h: HistoryPayload, district: string, step = 6): numb
 
 /** Replay lengths offered on the timeline: the last day (recorded trades), a week, a month. */
 export type ReplayDays = 1 | 7 | 30;
+
+/** Recorded activity for one replayed hour, as the replay API returns it. */
+export interface ReplayHourRec {
+  trades: { d: string; side: "buy" | "sell"; usd: number }[];
+  rotations: { fromD: string; toD: string; usd: number }[];
+}
+
+/**
+ * The flow layer for a replayed moment, so a replay shows money moving the way live does.
+ * Where trades were recorded over the trailing hours, districts are tinted by their net buying
+ * and arcs follow the biggest recorded rotations. Before the relay was recording, the frame's
+ * 24-hour share shifts stand in: share of market cap moved from the districts that lost it to
+ * the ones that gained it.
+ */
+export function replayFlowLayer(
+  shiftsNow: Caps,
+  recs: ReplayHourRec[],
+): { net: Record<string, number>; rotations: { from: string; to: string; usd: number }[]; recorded: boolean } {
+  const trades = recs.flatMap((r) => r.trades);
+  if (trades.length) {
+    const net: Record<string, number> = Object.fromEntries(Object.keys(shiftsNow).map((d) => [d, 0]));
+    for (const t of trades) net[t.d] = (net[t.d] ?? 0) + (t.side === "buy" ? t.usd : -t.usd);
+    const pairs = new Map<string, { from: string; to: string; usd: number }>();
+    for (const r of recs.flatMap((x) => x.rotations)) {
+      if (r.fromD === r.toD) continue;
+      const k = `${r.fromD}>${r.toD}`;
+      const p = pairs.get(k) ?? { from: r.fromD, to: r.toD, usd: 0 };
+      p.usd += r.usd;
+      pairs.set(k, p);
+    }
+    const rotations = [...pairs.values()].sort((a, b) => b.usd - a.usd).slice(0, 3);
+    return { net, rotations: rotations.length ? rotations : sharePairs(net), recorded: true };
+  }
+  return { net: { ...shiftsNow }, rotations: sharePairs(shiftsNow), recorded: false };
+}
+
+/** Up to three arcs from the biggest losers to the biggest gainers, weighted by the smaller side. */
+function sharePairs(net: Record<string, number>): { from: string; to: string; usd: number }[] {
+  const entries = Object.entries(net);
+  const losers = entries.filter(([, v]) => v < 0).sort((a, b) => a[1] - b[1]);
+  const gainers = entries.filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const out: { from: string; to: string; usd: number }[] = [];
+  for (let i = 0; i < 3 && losers.length && gainers.length; i++) {
+    const [from, l] = losers[i % losers.length];
+    const [to, g] = gainers[Math.floor(i / losers.length) % gainers.length] ?? gainers[0];
+    if (out.some((p) => p.from === from && p.to === to)) break;
+    out.push({ from, to, usd: Math.min(-l, g) });
+  }
+  return out.sort((a, b) => b.usd - a.usd);
+}

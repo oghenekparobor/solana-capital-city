@@ -244,7 +244,7 @@ function SceneContents(props: SceneProps & { spots: Spot[]; spotMap: Map<string,
       })}
       <PulseRings spots={spots} net5m={props.net5m} />
       {!props.replay && <Spotlights spots={trendingSpots} />}
-      {!props.replay && flow && <Flows flow={flow} slotOf={slotOf} show={layers} />}
+      {flow && <Flows flow={flow} slotOf={slotOf} show={layers} />}
       {props.replayCrowd && <ReplayCrowd routes={props.routes} districts={districts} />}
       <Movers />
       {avatar && <Home x={districtCentre(SLOTS[avatar.slot])[0]} z={districtCentre(SLOTS[avatar.slot])[1]} tint={avatar.tint} />}
