@@ -61,6 +61,10 @@ export class Relay {
   dailyBudget = Infinity;
   stopped = false;
   private ws: WebSocket | null = null;
+  /** Watchdog clocks: last stream message of any kind, last trade, and reconnects since a trade. */
+  private lastMessageAt = Date.now();
+  private lastTradeAt = Date.now();
+  private silentReconnects = 0;
   private timers: NodeJS.Timeout[] = [];
 
   async load() {
@@ -96,6 +100,7 @@ export class Relay {
       await this.readBudget();
       this.connect();
       this.every(60 * 60_000, () => this.readBudget());
+      this.every(60_000, () => this.watchdog());
     } else {
       void this.pollLoop();
       this.every(5 * 60_000, () => this.refreshMarkets(), true);
@@ -264,6 +269,7 @@ export class Relay {
     const tradePools = () =>
       this.stepDown >= 2 ? [] : this.stepDown === 1 ? landmarkPools.filter((t) => t.rank < 3) : landmarkPools;
     let subscribed = new Set<string>();
+    let appliedStep = this.stepDown;
 
     ws.addEventListener("open", () => {
       log("websocket open");
@@ -290,15 +296,23 @@ export class Relay {
       }
       if (msg.type === "welcome" || msg.type === "ping" || msg.code) return;
       const m = (msg.message ?? msg) as Record<string, unknown>;
+      this.lastMessageAt = Date.now();
+      if (m.c === "G2") {
+        this.lastTradeAt = Date.now();
+        this.silentReconnects = 0;
+      }
       this.countMessage();
-      if (this.stepDown > 0) {
+      // Follow the credit step-down both ways: drop pools as the day's budget runs low, and
+      // add them back when it resets at midnight UTC (dropping only left the stream empty for good).
+      if (this.stepDown !== appliedStep) {
+        appliedStep = this.stepDown;
         const want = new Set(tradePools().map((t) => t.pool!));
         const drop = [...subscribed].filter((p) => !want.has(p));
-        if (drop.length) {
-          message("OnchainTrade", { "network_id:pool_addresses": drop.map((p) => `solana:${p}`), action: "unset_pools" });
-          subscribed = want;
-          log(`credit step-down ${this.stepDown}: trade stream on ${want.size} pools`);
-        }
+        const add = [...want].filter((p) => !subscribed.has(p));
+        if (drop.length) message("OnchainTrade", { "network_id:pool_addresses": drop.map((p) => `solana:${p}`), action: "unset_pools" });
+        if (add.length) message("OnchainTrade", { "network_id:pool_addresses": [...want].map((p) => `solana:${p}`), action: "set_pools" });
+        if (drop.length || add.length) log(`credit step-down ${this.stepDown}: trade stream on ${want.size} pools`);
+        subscribed = want;
       }
       void this.onStream(m).catch((e) => log(`stream message: ${(e as Error).message}`));
     });
@@ -324,6 +338,40 @@ export class Relay {
       }
       retry();
     });
+  }
+
+  /**
+   * Self-healing for the WebSocket feed. A socket can stay open while delivering nothing
+   * (a dropped subscription, a stalled upstream), and the heartbeat alone would still say "live".
+   * Reconnect when the stream goes quiet, or when trades stop while the credit budget allows them;
+   * if reconnecting doesn't bring trades back, exit so the process supervisor restarts the relay.
+   */
+  private watchdog() {
+    if (this.stopped || this.mode !== "ws") return;
+    const now = Date.now();
+    const quietFor = (now - this.lastMessageAt) / 60_000;
+    const noTradesFor = (now - this.lastTradeAt) / 60_000;
+    const tradesExpected = this.stepDown < 2;
+    let reason = "";
+    if (quietFor >= 3) reason = `no stream messages for ${quietFor.toFixed(0)} min`;
+    else if (tradesExpected && noTradesFor >= 10) reason = `no trades for ${noTradesFor.toFixed(0)} min`;
+    if (!reason) return;
+    this.silentReconnects++;
+    if (this.silentReconnects > 3) {
+      log(`watchdog: ${reason} after ${this.silentReconnects - 1} reconnects; exiting for a clean restart`);
+      process.exit(1);
+    }
+    log(`watchdog: ${reason}; reconnecting (${this.silentReconnects}/3)`);
+    // Give the fresh connection a full window before judging it again.
+    this.lastMessageAt = now;
+    this.lastTradeAt = now;
+    // With no socket, a reconnect is already scheduled; otherwise closing triggers one,
+    // and the fresh socket resubscribes every channel.
+    try {
+      this.ws?.close();
+    } catch {
+      /* already closing */
+    }
   }
 
   private async onStream(m: Record<string, unknown>) {
