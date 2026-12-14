@@ -1,6 +1,7 @@
 // Share card PNGs and the timelapse clip, all drawn in the browser.
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+import { SITE_URL } from "./site";
+
 const SITE_LABEL = SITE_URL.replace(/^https?:\/\//, "");
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {

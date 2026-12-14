@@ -143,7 +143,8 @@ npm run relay               # in a second terminal: the live trade stream
 | `DATABASE_URL` | yes | e.g. `postgres://localhost:5432/capital_city` |
 | `COINGECKO_API_KEY` | recommended | Analyst/paid key (`COINGECKO_API_KEY_TYPE=pro`) or Demo key (`=demo`). Empty means the keyless public API. |
 | `HELIUS_API_KEY` | recommended | Empty means the public Solana RPC, which rate-limits heavily |
-| `NEXT_PUBLIC_SITE_URL` | for deploys | Printed on share cards and clips |
+| `NEXT_PUBLIC_SITE_URL` | for deploys | Public address, used for canonical links, the sitemap, share previews, share cards and clips. Read at build time |
+| `GOOGLE_SITE_VERIFICATION` | no | Search Console verification code, added as a meta tag at build time |
 | `RELAY_MODE` | optional | `poll` forces REST polling even with a paid key |
 
 How long `npm run setup` takes: about 1 minute with an Analyst key and about 15 minutes with no key, because of the public rate limit.
