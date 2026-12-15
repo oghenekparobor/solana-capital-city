@@ -41,7 +41,7 @@ The relay (`npm run relay`, [`lib/live/relay.ts`](lib/live/relay.ts)) is one lon
 * **Rotations:** a wallet's sell in district A and buy in district B in the same transaction, or within 10 minutes (each trade is used once). Large trades are also parsed with Helius, which catches swaps that route through other tokens.
 * **Home district:** the district where the wallet holds the most value among tracked tokens (falling back to where it trades most), cached for an hour.
 * **City gates:** total USDC and USDT supply on Solana, read every 5 minutes; the change over the window is shown as entering or leaving.
-* **Credit budget:** the relay reads `/key` every hour. Past 70% of the daily stream budget it keeps only the top three landmark pools per district; past 90% it stops the trade stream. Without a paid key it polls GeckoTerminal's public trades endpoint instead, so the layer still works, with more lag.
+* **Credit budget:** the relay reads `/key` every hour. Past 15% of the daily stream budget it drops the price and pool-stats channels (most of the messages) and streams trades only; past 80% it keeps only the top three landmark pools per district; past 95% it pauses until midnight UTC. Usage survives restarts, and a database lease keeps a second relay from streaming at the same time. Without a paid key it polls GeckoTerminal's public trades endpoint instead, so the layer still works, with more lag.
 * **Launches:** `OnchainNewToken` (G4) `launchpad_graduated` events launch the Launchpad Alley rocket.
 
 **Limits.** Only each landmark's main pool is watched, so this is a sample of DEX flow, not all of it. Wallet homes reflect tracked tokens only. Rotation linking is a heuristic.
@@ -145,6 +145,8 @@ npm run relay               # in a second terminal: the live trade stream
 | `HELIUS_API_KEY` | recommended | Empty means the public Solana RPC, which rate-limits heavily |
 | `NEXT_PUBLIC_SITE_URL` | for deploys | Public address, used for canonical links, the sitemap, share previews, share cards and clips. Read at build time |
 | `GOOGLE_SITE_VERIFICATION` | no | Search Console verification code, added as a meta tag at build time |
+| `CRON_SECRET` | for the cron check | Protects `/api/relay/ensure` |
+| `STREAM_DAILY_CREDITS` | no | Fixed daily credit budget for the stream, instead of remaining credits / days left |
 | `RELAY_MODE` | optional | `poll` forces REST polling even with a paid key |
 
 How long `npm run setup` takes: about 1 minute with an Analyst key and about 15 minutes with no key, because of the public rate limit.
@@ -170,7 +172,9 @@ How long `npm run setup` takes: about 1 minute with an Analyst key and about 15 
 2. Build with `npm run build` and start with `npm start`.
 3. Run `npm run setup` once against the production database.
 4. Run `npm run relay` as a second long-running service (it needs the same database).
-5. Schedule the jobs. Either use cron: `*/15 * * * * npm run refresh` and `5 0 * * * npm run settle`. Or run a second service with `npm run worker`.
+5. Keep the relay up: set `CRON_SECRET` on the web service and call this every minute or two. It starts the relay inside the web service if it is down, and restarts it if it is stuck:
+   `curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://<your-site>/api/relay/ensure`
+6. Schedule the jobs. Either use cron: `*/15 * * * * npm run refresh` and `5 0 * * * npm run settle`. Or run a second service with `npm run worker`.
 
 ## API
 
@@ -183,6 +187,7 @@ How long `npm run setup` takes: about 1 minute with an Analyst key and about 15 
 | `POST /api/call` | Records a call after verifying the memo transaction or the signed message |
 | `GET /api/leaderboard` | Top players by current streak, then by correct calls |
 | `GET /api/stream` | Server-Sent Events: trades, rotations, pulses, prices, launches, relay status |
+| `GET /api/relay/ensure` | For cron (bearer `CRON_SECRET`): starts the relay if it is down, restarts it if it is stuck |
 | `GET /api/flows?window=now\|day\|week` | Net flow per district and token, top rotations, gates, reserve, headline |
 | `GET /api/flows/hourly` | Net flow per district for each of the last 24 hours, plus the day's biggest trades and rotations |
 | `GET /api/trades/recent` | Trades from the last few minutes, so the streets are busy on first load |

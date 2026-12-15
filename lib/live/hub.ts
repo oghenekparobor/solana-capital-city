@@ -27,7 +27,8 @@ async function ensure() {
     const cs = process.env.DATABASE_URL;
     if (!cs) throw new Error("DATABASE_URL is not set");
     const client = new Client({
-      connectionString: cs,
+      // LISTEN gets nothing through a transaction pooler, so use Neon's direct host.
+      connectionString: cs.replace(/-pooler(?=\.[^/]*neon\.tech)/, ""),
       ssl: /sslmode=require|railway|neon|supabase/.test(cs) ? { rejectUnauthorized: false } : undefined,
     });
     await client.connect();

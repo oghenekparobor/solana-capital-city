@@ -4,12 +4,15 @@
 //
 // Keyed (CoinGecko paid plan): WebSocket channels C1, G2, G5 and G4.
 // Keyless: GeckoTerminal's REST trade endpoint, polled within its public rate limit.
+import { randomUUID } from "node:crypto";
 import { cg, cgMode, keyInfo } from "../coingecko/client";
 import { refresh } from "../coingecko/pipeline";
 import { newPools, poolTrades } from "../coingecko/onchain";
 import { getMeta, pool, q, setMeta } from "../db";
 import { rpc, walletHoldings } from "../solana";
+import { CREDITS_PER_MESSAGE, dailyAllowance, streamStep, type StreamStep } from "./budget";
 import { LIVE_CHANNEL } from "./channel";
+import { holdLease, releaseLease } from "./lease";
 import { batchTrades, RotationLinker, rotationFromTransfers, type Rotation, type Side, type Trade } from "./logic";
 
 const log = (...a: unknown[]) => console.log(`[relay ${new Date().toISOString().slice(11, 19)}]`, ...a);
@@ -57,14 +60,21 @@ export class Relay {
   mode: "ws" | "poll" = "poll";
   wsMessages = 0;
   wsDay = "";
-  stepDown = 0; // 0 normal, 1 reduced trades, 2 trades off
-  dailyBudget = Infinity;
+  stepDown: StreamStep = 0;
+  dailyBudget = Number(process.env.STREAM_DAILY_CREDITS) || Infinity;
   stopped = false;
   private ws: WebSocket | null = null;
   /** Watchdog clocks: last stream message of any kind, last trade, and reconnects since a trade. */
   private lastMessageAt = Date.now();
   private lastTradeAt = Date.now();
+  /** Real times of the last message and trade; the watchdog resets its own clocks above. */
+  private streamAt = Date.now();
+  private tradeAt = 0;
   private silentReconnects = 0;
+  /** Applies the current credit step to the open socket's subscriptions. */
+  private applyStep: (() => void) | null = null;
+  private readonly startedAt = Date.now();
+  private readonly owner = process.env.RELAY_ID ?? randomUUID();
   private timers: NodeJS.Timeout[] = [];
 
   async load() {
@@ -89,6 +99,13 @@ export class Relay {
   }
 
   async start() {
+    for (let waiting = false; !(await holdLease(this.owner)); waiting = true) {
+      if (this.stopped) return;
+      if (!waiting) log("another relay is running; standing by to take over if it stops");
+      await new Promise((r) => setTimeout(r, 15_000));
+    }
+    if (this.stopped) return releaseLease(this.owner);
+    this.every(15_000, () => this.heartbeat(), true);
     await this.load();
     const pools = this.tokens.filter((t) => t.pool).length;
     if (!pools) throw new Error("No landmark pools. Run `npm run pools` (part of `npm run setup`) first.");
@@ -97,8 +114,10 @@ export class Relay {
     await setMeta("relay_mode", this.mode);
 
     if (this.mode === "ws") {
+      await this.restoreUsage();
       await this.readBudget();
       this.connect();
+      this.every(30_000, () => this.updateStep());
       this.every(60 * 60_000, () => this.readBudget());
       this.every(60_000, () => this.watchdog());
     } else {
@@ -107,7 +126,6 @@ export class Relay {
     }
     this.every(2000, () => this.flushLive());
     this.every(10_000, () => this.emitPulses());
-    this.every(15_000, () => setMeta("relay_heartbeat", new Date().toISOString()), true);
     this.every(5 * 60_000, () => this.gates(), true);
     this.every(10 * 60_000, () => this.cityExtras(), true);
     this.every(5 * 60_000, () => this.launchCounter(), true);
@@ -116,10 +134,29 @@ export class Relay {
     this.every(60_000, () => this.linker.prune(Date.now()));
   }
 
-  stop() {
+  async stop() {
     this.stopped = true;
     this.timers.forEach(clearInterval);
     this.ws?.close();
+    if (this.mode === "ws" && this.wsDay) await this.saveUsage();
+    await releaseLease(this.owner);
+  }
+
+  /** Every 15 s: renew the lease, report state for /api/relay/ensure, and obey its restart requests. */
+  private async heartbeat() {
+    if (!(await holdLease(this.owner))) {
+      log("another relay took over; exiting");
+      process.exit(1);
+    }
+    const iso = (ms: number) => new Date(ms).toISOString();
+    await setMeta("relay_heartbeat", iso(Date.now()));
+    const ws = this.mode === "ws";
+    await setMeta("relay_state", JSON.stringify({ lastMessageAt: ws ? iso(this.streamAt) : null, lastTradeAt: this.tradeAt ? iso(this.tradeAt) : null, step: this.stepDown }));
+    const asked = await getMeta("relay_restart");
+    if (asked && Date.parse(asked) > this.startedAt) {
+      log("restart requested; exiting for a clean restart");
+      process.exit(1);
+    }
   }
 
   private every(ms: number, fn: () => unknown, now = false) {
@@ -266,15 +303,36 @@ export class Relay {
     const ident = (channel: string) => JSON.stringify({ channel });
     const message = (channel: string, data: Record<string, unknown>) => send({ command: "message", identifier: ident(channel), data: JSON.stringify(data) });
     const landmarkPools = this.tokens.filter((t) => t.landmark && t.pool);
+    const channels = () =>
+      this.stepDown >= 3 ? [] : this.stepDown >= 1 ? ["OnchainTrade", "OnchainNewToken"] : ["OnchainTrade", "OnchainNewToken", "CGSimplePrice", "OnchainPoolStats"];
     const tradePools = () =>
-      this.stepDown >= 2 ? [] : this.stepDown === 1 ? landmarkPools.filter((t) => t.rank < 3) : landmarkPools;
+      this.stepDown >= 3 ? [] : this.stepDown === 2 ? landmarkPools.filter((t) => t.rank < 3) : landmarkPools;
     let subscribed = new Set<string>();
-    let appliedStep = this.stepDown;
+    let open = new Set<string>(); // channels subscribed on this socket
+    // Follow the credit step both ways: drop channels and pools as the day's budget runs low,
+    // and add them back when it resets at midnight UTC.
+    const applyStep = () => {
+      if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+      const want = new Set(channels());
+      for (const ch of open) if (!want.has(ch)) send({ command: "unsubscribe", identifier: ident(ch) });
+      for (const ch of want) if (!open.has(ch)) send({ command: "subscribe", identifier: ident(ch) });
+      const tradesKept = open.has("OnchainTrade") && want.has("OnchainTrade");
+      open = want;
+      const pools = new Set(tradePools().map((t) => t.pool!));
+      if (tradesKept) {
+        const drop = [...subscribed].filter((p) => !pools.has(p));
+        const add = [...pools].filter((p) => !subscribed.has(p));
+        if (drop.length) message("OnchainTrade", { "network_id:pool_addresses": drop.map((p) => `solana:${p}`), action: "unset_pools" });
+        if (add.length) message("OnchainTrade", { "network_id:pool_addresses": [...pools].map((p) => `solana:${p}`), action: "set_pools" });
+      }
+      subscribed = pools;
+    };
+    this.applyStep = applyStep;
 
     ws.addEventListener("open", () => {
       log("websocket open");
       attempt = 0;
-      for (const ch of ["CGSimplePrice", "OnchainTrade", "OnchainPoolStats", "OnchainNewToken"]) send({ command: "subscribe", identifier: ident(ch) });
+      applyStep();
     });
     ws.addEventListener("message", (ev) => {
       let msg: Record<string, unknown>;
@@ -296,24 +354,12 @@ export class Relay {
       }
       if (msg.type === "welcome" || msg.type === "ping" || msg.code) return;
       const m = (msg.message ?? msg) as Record<string, unknown>;
-      this.lastMessageAt = Date.now();
+      this.lastMessageAt = this.streamAt = Date.now();
       if (m.c === "G2") {
-        this.lastTradeAt = Date.now();
+        this.lastTradeAt = this.tradeAt = Date.now();
         this.silentReconnects = 0;
       }
       this.countMessage();
-      // Follow the credit step-down both ways: drop pools as the day's budget runs low, and
-      // add them back when it resets at midnight UTC (dropping only left the stream empty for good).
-      if (this.stepDown !== appliedStep) {
-        appliedStep = this.stepDown;
-        const want = new Set(tradePools().map((t) => t.pool!));
-        const drop = [...subscribed].filter((p) => !want.has(p));
-        const add = [...want].filter((p) => !subscribed.has(p));
-        if (drop.length) message("OnchainTrade", { "network_id:pool_addresses": drop.map((p) => `solana:${p}`), action: "unset_pools" });
-        if (add.length) message("OnchainTrade", { "network_id:pool_addresses": [...want].map((p) => `solana:${p}`), action: "set_pools" });
-        if (drop.length || add.length) log(`credit step-down ${this.stepDown}: trade stream on ${want.size} pools`);
-        subscribed = want;
-      }
       void this.onStream(m).catch((e) => log(`stream message: ${(e as Error).message}`));
     });
     const retry = () => {
@@ -349,12 +395,16 @@ export class Relay {
   private watchdog() {
     if (this.stopped || this.mode !== "ws") return;
     const now = Date.now();
+    if (this.stepDown >= 3) {
+      // Nothing is subscribed, so silence is expected: give the stream a full window when it resumes.
+      this.lastMessageAt = this.lastTradeAt = this.streamAt = now;
+      return;
+    }
     const quietFor = (now - this.lastMessageAt) / 60_000;
     const noTradesFor = (now - this.lastTradeAt) / 60_000;
-    const tradesExpected = this.stepDown < 2;
     let reason = "";
     if (quietFor >= 3) reason = `no stream messages for ${quietFor.toFixed(0)} min`;
-    else if (tradesExpected && noTradesFor >= 10) reason = `no trades for ${noTradesFor.toFixed(0)} min`;
+    else if (noTradesFor >= 10) reason = `no trades for ${noTradesFor.toFixed(0)} min`;
     if (!reason) return;
     this.silentReconnects++;
     if (this.silentReconnects > 3) {
@@ -416,7 +466,10 @@ export class Relay {
   /** Every 10 s: building pulses (5-minute net buying) and, in WebSocket mode, live prices. */
   private async emitPulses() {
     const now = Date.now();
-    if (this.mode === "poll") {
+    const extras = this.mode === "ws" && this.stepDown === 0;
+    if (!extras) {
+      // No pool-stats channel: work the pulses out from the trades themselves.
+      this.recent = this.recent.filter((t) => now - t.ts < 60 * 60_000);
       this.pulses.clear();
       for (const t of this.recent) {
         const p = this.pulses.get(t.coinId) ?? { m5: [0, 0], h1: [0, 0] };
@@ -429,7 +482,8 @@ export class Relay {
     const d = Object.fromEntries([...this.pulses].map(([k, v]) => [k, [Math.round(v.m5[0] - v.m5[1]), Math.round(v.h1[0] - v.h1[1])]]));
     await setMeta("pulses", JSON.stringify({ at: now, d }));
     await notify({ type: "pulse", d });
-    if (this.prices.size) {
+    if (this.mode === "ws" && !extras) await this.emitStoredPrices(now);
+    if (extras && this.prices.size) {
       await notify({ type: "price", d: Object.fromEntries([...this.prices].map(([k, v]) => [k, [v.p, v.m, v.pp]])) });
       // Store a minute snapshot from the stream so shares tick between REST refreshes.
       if (now - this.lastPriceWrite > 60_000) {
@@ -447,15 +501,39 @@ export class Relay {
     }
   }
 
+  /** With the price channel off, send the worker's latest REST prices once a minute so browsers don't freeze on old ones. */
+  private async emitStoredPrices(now: number) {
+    this.prices.clear();
+    if (now - this.lastPriceWrite < 60_000) return;
+    this.lastPriceWrite = now;
+    const rows = await q<{ coin_id: string; price: number; market_cap: number | null; change_24h: number | null }>(
+      `SELECT DISTINCT ON (coin_id) coin_id, price, market_cap, change_24h FROM snapshots
+        WHERE coin_id = ANY($1) AND price > 0 AND ts > now() - interval '1 day' ORDER BY coin_id, ts DESC`,
+      [this.tokens.filter((t) => t.landmark).map((t) => t.coinId)],
+    );
+    if (rows.length) await notify({ type: "price", d: Object.fromEntries(rows.map((r) => [r.coin_id, [Number(r.price), Number(r.market_cap ?? 0), Number(r.change_24h ?? 0)]])) });
+  }
+
   // ---------- credits ----------
+
+  /** Carry on from today's recorded usage, so a restart can't spend the day's budget again. */
+  private async restoreUsage() {
+    this.wsDay = new Date().toISOString().slice(0, 10);
+    const u = JSON.parse((await getMeta("stream_usage")) ?? "{}") as { day?: string; messages?: number };
+    if (u.day === this.wsDay) this.wsMessages = u.messages ?? 0;
+  }
+
+  private saveUsage() {
+    return setMeta("stream_usage", JSON.stringify({ day: this.wsDay, messages: this.wsMessages, credits: this.wsMessages * CREDITS_PER_MESSAGE, stepDown: this.stepDown }));
+  }
 
   private async readBudget() {
     try {
       const k = (await keyInfo()) as { current_remaining_monthly_calls?: number; monthly_call_credit?: number };
       const remaining = Number(k.current_remaining_monthly_calls ?? 0);
-      const now = new Date();
-      const daysLeft = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).getTime() - now.getTime();
-      this.dailyBudget = Math.max(1000, remaining / Math.max(1, daysLeft / 86_400_000));
+      const fixed = Number(process.env.STREAM_DAILY_CREDITS);
+      this.dailyBudget = fixed > 0 ? fixed : dailyAllowance(remaining, this.wsMessages * CREDITS_PER_MESSAGE, new Date());
+      this.updateStep();
       await setMeta("credit_budget", JSON.stringify({ remaining, monthly: k.monthly_call_credit ?? null, dailyBudget: Math.round(this.dailyBudget) }));
       log(`credits: ${remaining} remaining this month; daily stream budget ${Math.round(this.dailyBudget)}`);
     } catch (e) {
@@ -464,16 +542,23 @@ export class Relay {
   }
 
   private countMessage() {
+    this.wsMessages++;
+    this.updateStep();
+    if (this.wsMessages % 500 === 0) void this.saveUsage().catch((e) => log(`save usage: ${(e as Error).message}`));
+  }
+
+  /** Also runs on a timer: with the stream off no message arrives to notice the new day. */
+  private updateStep() {
     const day = new Date().toISOString().slice(0, 10);
     if (day !== this.wsDay) {
       this.wsDay = day;
       this.wsMessages = 0;
-      this.stepDown = 0;
     }
-    this.wsMessages++;
-    const used = (this.wsMessages * 0.1) / this.dailyBudget;
-    this.stepDown = used > 0.9 ? 2 : used > 0.7 ? 1 : 0;
-    if (this.wsMessages % 500 === 0) void setMeta("stream_usage", JSON.stringify({ day, messages: this.wsMessages, credits: this.wsMessages * 0.1, stepDown: this.stepDown }));
+    const step = streamStep(this.wsMessages * CREDITS_PER_MESSAGE, this.dailyBudget);
+    if (step === this.stepDown) return;
+    this.stepDown = step;
+    log(`credit step ${step}: ${["full stream", "trades only", "trades on the top pools only", "stream paused until midnight UTC"][step]}`);
+    this.applyStep?.();
   }
 
   // ---------- Helius ----------

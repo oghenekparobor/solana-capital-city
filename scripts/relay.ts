@@ -5,6 +5,7 @@
 // even when the host only restarts the whole service, or never does.
 import "./env";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { Relay } from "../lib/live/relay";
 
 const log = (msg: string) => console.log(`[relay ${new Date().toISOString().slice(11, 19)}] ${msg}`);
@@ -18,18 +19,20 @@ if (process.env.RELAY_CHILD === "1") {
   process.on("unhandledRejection", (e) => log(`unhandled rejection: ${(e as Error)?.message ?? e}`));
   for (const sig of ["SIGINT", "SIGTERM"] as const)
     process.on(sig, () => {
-      relay.stop();
-      process.exit(0);
+      // Give up the lease so the next relay starts at once, but never hang on a dead database.
+      setTimeout(() => process.exit(0), 3000);
+      void relay.stop().catch(() => {}).finally(() => process.exit(0));
     });
 } else {
   let child: ReturnType<typeof spawn> | null = null;
   let stopping = false;
   let fastFails = 0;
+  const id = randomUUID(); // shared by every restart, so they keep the same lease
   const run = () => {
     const started = Date.now();
     child = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
       stdio: "inherit",
-      env: { ...process.env, RELAY_CHILD: "1" },
+      env: { ...process.env, RELAY_CHILD: "1", RELAY_ID: id },
     });
     child.on("exit", (code, signal) => {
       if (stopping) return;
